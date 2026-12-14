@@ -1,11 +1,226 @@
 # ScanSnap iX500 → Paperless (Docker)
 
-Ein kleiner Container, der dauerhaft auf die **Scan-Taste des iX500** wartet. Bei jedem Druck scannt er
-alle Blätter im Einzug und legt **ein PDF pro Scanvorgang** in den Consume-Ordner von Paperless.
-Desktop, XFCE oder VM braucht es dafür nicht. Er baut auf [ScanSnack](https://github.com/elte0/scansnack)
-auf (Version v0.6.2, fest eingestellt).
+Ein kleiner Docker-Container, der einen **Fujitsu/PFU ScanSnap iX500** über WLAN direkt an
+[Paperless-ngx](https://docs.paperless-ngx.com/) anbindet – ohne ScanSnap Home, ohne Desktop-PC.
 
-## Dateien
+Du legst Papier ein und drückst die **Scan-Taste am Scanner**. Der Container scannt alle Blätter im Einzug
+und legt daraus **ein PDF** in den Consume-Ordner von Paperless. Paperless liest es von dort automatisch
+ein.
+
+Grundlage ist [ScanSnack](https://github.com/elte0/scansnack), ein freier Client für das WLAN-Protokoll der
+ScanSnap-Scanner. Dieses Repo verpackt ihn in einen Container, der dauerhaft auf dem NAS oder einem
+kleinen Server laufen kann (CPU im Leerlauf unter 0,1 %, RAM ca. 12 MiB).
+
+## Inhalt
+
+- [Funktionen](#funktionen)
+- [Voraussetzungen](#voraussetzungen)
+- [Installation](#installation)
+- [Einstellungen](#einstellungen)
+- [Consume-Ordner einbinden](#consume-ordner-einbinden)
+- [Aktualisieren](#aktualisieren)
+- [Fehlerbehebung](#fehlerbehebung)
+- [So funktioniert es](#so-funktioniert-es)
+- [Entwicklung](#entwicklung)
+- [Lizenz und Hinweise](#lizenz-und-hinweise)
+
+## Funktionen
+
+- Scannen per Knopfdruck am Scanner, ein PDF pro Scanvorgang
+- beidseitig oder einseitig, Farbe oder Graustufen, 150–600 dpi
+- leere Seiten werden entfernt, Seiten auf Papiergröße zugeschnitten, Papierfarbe auf Weiß gesetzt
+- PDFs werden so geschrieben, dass Paperless nie eine halbe Datei einliest
+- verbindet sich selbst wieder, wenn der Scanner aus- und eingeschaltet wird
+- alle Einstellungen über Umgebungsvariablen, also auch in NAS-Oberflächen ohne Kommandozeile
+
+## Voraussetzungen
+
+- **ScanSnap iX500** im WLAN. Andere Modelle werden von diesem Container nicht unterstützt.
+- Ein **Linux-Rechner mit Docker** und Docker Compose im selben Netz wie der Scanner, z. B. ein NAS
+  (Synology, UGREEN, QNAP, Unraid, TrueNAS, OpenMediaVault …) oder ein Raspberry Pi.
+  Docker Desktop unter Windows oder macOS ist nicht getestet: Dort funktioniert das Host-Netzwerk, über
+  das der Scanner den Tastendruck meldet, nur eingeschränkt.
+- Eine laufende **Paperless-ngx**-Instanz und Schreibzugriff auf ihren **Consume-Ordner**.
+- **Einmalig** ein Windows- oder Mac-Rechner mit ScanSnap Home und USB-Kabel, um den Scanner ins WLAN
+  zu bringen (siehe Schritt 1). Ist der Scanner schon im WLAN eingerichtet, entfällt das.
+
+## Installation
+
+### 1. Scanner ins WLAN bringen (einmalig)
+
+Der iX500 lässt sich nur über **ScanSnap Home per USB** ins WLAN einrichten. Dabei trägt er den Rechner
+auch in seine Liste bekannter Geräte ein. Der Container übernimmt diese Kopplung beim ersten Start
+automatisch.
+
+1. ScanSnap Home auf einem Windows- oder Mac-Rechner installieren und den Scanner per USB anschließen.
+2. In ScanSnap Home die WLAN-Verbindung des Scanners einrichten.
+3. ScanSnap Home danach **beenden**. Der Scanner nimmt immer nur ein Programm gleichzeitig an.
+
+Gib dem Scanner im Router eine **feste IP-Adresse** (DHCP-Reservierung). Der Container findet ihn
+über diese Adresse.
+
+### 2. Dateien auf den Docker-Rechner holen
+
+Per SSH auf dem NAS bzw. Server, z. B. im Docker-Ordner:
+
+```sh
+cd /volume1/docker          # Pfad an dein System anpassen
+git clone https://github.com/SkipXS/scansnack_docker.git
+cd scansnack_docker
+```
+
+Ohne Git: Auf GitHub über **Code → Download ZIP** herunterladen und den Ordner auf den Rechner kopieren.
+
+### 3. `docker-compose.yaml` anpassen
+
+Öffne `docker-compose.yaml` und ändere mindestens zwei Stellen:
+
+- **`SCANNER_IP`**: die feste IP des Scanners aus Schritt 1
+- **Consume-Ordner**: Ersetze `/pfad/zum/paperless/consume` durch den Pfad zum Consume-Ordner von
+  Paperless auf diesem Rechner. Liegt der Ordner auf einem anderen Gerät, siehe
+  [Consume-Ordner einbinden](#consume-ordner-einbinden).
+
+Die übrigen Einstellungen kannst du erst einmal so lassen. Alle Optionen stehen unter
+[Einstellungen](#einstellungen).
+
+### 4. Container starten
+
+**Per SSH:**
+
+```sh
+docker compose up -d --build
+```
+
+**In der Docker-Oberfläche des NAS:** Ein neues *Projekt* (Compose-Projekt bzw. *Stack*) anlegen, den Ordner
+aus Schritt 2 als Projektordner wählen und die vorhandene `docker-compose.yaml` verwenden. Wichtig ist,
+dass das Image **gebaut** wird (*Build*), denn es gibt kein fertiges Image auf Docker Hub.
+
+Beim ersten Start wird das Image gebaut. Das dauert ein bis zwei Minuten.
+
+### 5. Prüfen und erster Scan
+
+Schau ins Log:
+
+```sh
+docker compose logs -f
+```
+
+Nach einigen Sekunden sollte dort stehen:
+
+```text
+2026-12-14 09:53:24 Scanner 192.168.1.50: color, 300 dpi, duplex, … → /consume
+2026-12-14 09:53:26 Ready: press "Scan" on the scanner.
+```
+
+Leg ein paar Blätter ein und drück die Scan-Taste. Im Log erscheint z. B.
+`3 page(s) → /consume/scan_2026-12-14_10-30-00.pdf`, und kurz danach taucht das Dokument in Paperless auf.
+
+**Stehen die Seiten auf dem Kopf?** Dann stell `FLIP_PAGES` um (`true` ↔ `false`) und starte den
+Container neu (`docker compose up -d`).
+
+## Einstellungen
+
+Alle Einstellungen stehen unter `environment:` in der `docker-compose.yaml`. Nach einer Änderung:
+`docker compose up -d`.
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `SCANNER_IP` | – | IP-Adresse des iX500 (**Pflicht**) |
+| `SCAN_MODE` | `color` | `color` (Farbe) oder `gray` (Graustufen) |
+| `SCAN_DPI` | `300` | Auflösung: `150`, `200`, `300` oder `600` |
+| `SCAN_DUPLEX` | `true` | beidseitig scannen |
+| `SKIP_BLANK` | `true` | leere Seiten weglassen |
+| `WHITEN` | `true` | Papierfarbe auf Weiß setzen (gut für leicht graues oder vergilbtes Papier) |
+| `CROP` | `true` | jede Seite auf die Papiergröße zuschneiden |
+| `FLIP_PAGES` | `false` | Seiten um 180° gedreht ausgeben. In der mitgelieferten `docker-compose.yaml` auf `true`, weil die Seiten im Test sonst auf dem Kopf standen |
+| `PAGE_SIZE` | `auto` | Papierformat: `auto`, `a4`, `a5`, `b5`, `letter`, `legal` … |
+| `FILENAME_PREFIX` | `scan` | Anfang des Dateinamens, z. B. `scan_2026-12-14_10-30-00.pdf` |
+| `SCANNER_PASSWORD` | – | WLAN-Passwort des Scanners. Nur nötig, wenn es geändert wurde; ab Werk sind es die letzten vier Ziffern der Seriennummer |
+| `POLL_SECONDS` | `5` | wie oft der Papiersensor abgefragt wird. Für die Scan-Taste unwichtig; kleinere Werte kosten nur CPU |
+| `TZ` | – | Zeitzone für Dateinamen und Log, z. B. `Europe/Berlin` |
+
+## Consume-Ordner einbinden
+
+**Variante A – der Ordner ist auf diesem Rechner erreichbar.** Paperless läuft auf demselben Rechner,
+oder das System hat die Freigabe schon eingebunden. Dann den Pfad direkt eintragen:
+
+```yaml
+    volumes:
+      - ./config:/config
+      - /volume1/docker/paperless/consume:/consume
+```
+
+**Variante B – der Ordner ist eine Netzwerkfreigabe (SMB oder NFS).** Docker kann die Freigabe selbst
+einbinden, am System musst du dann nichts ändern. In der `docker-compose.yaml` die Zeile von Variante A
+entfernen, `- consume:/consume` einkommentieren und den `volumes:`-Block am Ende der Datei aktivieren:
+
+```yaml
+volumes:
+  consume:
+    driver: local
+    driver_opts:
+      type: cifs
+      device: "//192.168.1.20/consume"
+      o: "username=paperless,password=geheim,vers=3.0,file_mode=0666,dir_mode=0777"
+```
+
+Für NFS stehen die passenden Zeilen auskommentiert daneben.
+
+**Wichtig bei Netzwerkfreigaben:** Paperless bemerkt neue Dateien auf SMB/NFS nicht von selbst. Setze in
+der Konfiguration von **Paperless** `PAPERLESS_CONSUMER_POLLING=10`. Dann schaut es alle 10 Sekunden
+nach.
+
+## Aktualisieren
+
+```sh
+cd /volume1/docker/scansnack_docker
+git stash          # eigene Änderungen an docker-compose.yaml zur Seite legen
+git pull
+git stash pop      # und wieder anwenden
+docker compose up -d --build
+```
+
+Die ScanSnack-Version ist im `Dockerfile` fest eingestellt (`SCANSNACK_REF`). Willst du eine neuere
+verwenden, erhöhe den Wert, lies vorher das
+[Changelog von ScanSnack](https://github.com/elte0/scansnack/blob/main/CHANGELOG.md) und baue neu.
+
+## Fehlerbehebung
+
+| Problem | Lösung |
+|---|---|
+| Log: `Scanner not reachable … retrying in 30 s` | Ist der Scanner eingeschaltet und im WLAN? Stimmt `SCANNER_IP`? Der Container versucht es selbst alle 30 s weiter. |
+| `Ready` steht im Log, aber die Scan-Taste bewirkt nichts | `network_mode: host` muss in der `docker-compose.yaml` stehen. Eine Firewall auf dem Rechner muss UDP von der Scanner-IP auf den Ports 55265 und 53220 durchlassen. |
+| Log: `UDP 55265 not available` | Ein anderes Programm auf dem Rechner belegt den Port, z. B. eine zweite Instanz dieses Containers oder ScanSnap Home. |
+| Fehler bei der Registrierung oder zum Passwort | Wurde das WLAN-Passwort des Scanners geändert, trage es als `SCANNER_PASSWORD` ein. |
+| Scanner ist bereits belegt | Der Scanner nimmt nur ein Programm gleichzeitig an. ScanSnap Home bzw. die ScanSnack-App auf anderen Rechnern beenden. |
+| Seiten stehen auf dem Kopf | `FLIP_PAGES` umstellen. |
+| Log: `No paper in the feeder.` | Papier richtig einlegen, Scanner wach? Dann erneut drücken. |
+| Log: `Feed error: …` (Papierstau, Doppeleinzug) | Es wurde kein PDF geschrieben. Papierweg freimachen, Blätter neu einlegen, erneut drücken. |
+| Seiten mit wenig Inhalt fehlen im PDF | Die Erkennung leerer Seiten war zu streng: `SKIP_BLANK: "false"` setzen. |
+| PDF liegt im Consume-Ordner, Paperless liest es nicht ein | Bei Netzwerkfreigaben `PAPERLESS_CONSUMER_POLLING` setzen (siehe oben). Im Log von Paperless nachsehen. |
+| Seiten falsch zugeschnitten | `CROP: "false"` setzen. Sehr dunkles Papier wird nie zugeschnitten. |
+
+Der Container schreibt alles, was passiert, mit Uhrzeit ins Log (`docker compose logs -f`).
+
+## So funktioniert es
+
+1. Der Container meldet sich beim Scanner an (wie ScanSnap Home) und hält die Verbindung.
+2. Ein Druck auf die Scan-Taste schickt der Scanner per UDP an die IP des Rechners. Deshalb braucht der
+   Container das Host-Netzwerk.
+3. Der Container scannt alle Blätter, schneidet und dreht die Seiten, entfernt leere Seiten und bettet
+   die JPEG-Bilder direkt in ein PDF ein. Beim Zusammensetzen wird nichts erneut komprimiert.
+4. Das PDF wird zuerst als versteckte Datei `.scan_….pdf.part` geschrieben und dann umbenannt. Paperless
+   sieht so nur fertige Dateien. Die PDFs bekommen die Rechte `0666`, damit Paperless sie nach dem
+   Einlesen löschen kann, auch wenn es unter einem anderen Benutzer läuft.
+
+Die Kopplung mit dem Scanner (Host-ID, MAC) speichert der Container in
+`config/scansnap-bridge/ix500.json`. Dieser Ordner muss erhalten bleiben, sonst meldet sich der Container
+nach jedem Neubau als neues Gerät an. Er enthält Gerätedaten und ist deshalb von Git ausgeschlossen.
+
+Hast du ScanSnack schon auf einem anderen Rechner benutzt, kannst du dessen
+`~/.config/scansnap-bridge/ix500.json` nach `config/scansnap-bridge/` kopieren. Nötig ist das nicht.
+
+## Entwicklung
 
 | Datei | Zweck |
 |---|---|
@@ -14,69 +229,16 @@ auf (Version v0.6.2, fest eingestellt).
 | `docker-compose.yaml` | Container mit allen Einstellungen |
 | `tests/test_scan2pdf.py` | Tests ohne Scanner |
 
-## Einrichtung
-
-1. **Alte Lösung beenden.** Der iX500 bedient immer nur einen Rechner. Die ScanSnack-App in der
-   Debian-VM muss also beendet sein.
-2. **Identität übernehmen (empfohlen).** Kopiere aus der Debian-VM die Datei
-   `~/.config/scansnap-bridge/ix500.json` nach `config/scansnap-bridge/ix500.json` neben der
-   `docker-compose.yaml`. Dann übernimmt der Container die bestehende Kopplung. Ohne die Datei
-   registriert er sich beim ersten Start selbst neu.
-3. **`docker-compose.yaml` anpassen:**
-   - `SCANNER_IP`: die IP des iX500 (am besten im Router fest vergeben)
-   - Consume-Ordner:
-     - **Variante A**: Der Ordner liegt auf dem NAS oder ist dort schon eingebunden. Dann trägst du
-       den Pfad direkt ein.
-     - **Variante B**: Der Ordner ist eine Netzwerkfreigabe (SMB/NFS). Dann bindet Docker die
-       Freigabe selbst ein, und am NAS musst du nichts ändern. Den Block dafür findest du
-       auskommentiert am Ende der Datei.
-4. **Ordner samt `Dockerfile`, `scan2pdf.py` und `docker-compose.yaml` auf das NAS kopieren** und in der
-   Docker-App des NAS als Compose-Projekt anlegen. Per SSH geht es auch:
-
-   ```sh
-   docker compose up -d --build
-   docker compose logs -f
-   ```
-
-5. Wenn im Log `Ready: press "Scan" on the scanner.` erscheint: Papier einlegen und die Taste drücken.
-
-## Einstellungen (Umgebungsvariablen)
-
-| Variable | Standard | Bedeutung |
-|---|---|---|
-| `SCANNER_IP` | – | IP des iX500 (Pflicht) |
-| `SCAN_MODE` | `color` | `color` oder `gray` |
-| `SCAN_DPI` | `300` | 150, 200, 300 oder 600 |
-| `SCAN_DUPLEX` | `true` | beidseitig |
-| `SKIP_BLANK` | `true` | leere Seiten weglassen |
-| `WHITEN` | `true` | Papierfarbe auf Weiß setzen |
-| `CROP` | `true` | auf Papiergröße zuschneiden |
-| `FLIP_PAGES` | `false` | Seiten andersherum drehen, falls sie auf dem Kopf stehen (in der Compose-Datei auf `true` gesetzt) |
-| `PAGE_SIZE` | `auto` | `auto`, `a4`, `a5`, `letter`, … |
-| `POLL_SECONDS` | `5` | wie oft der Papiersensor abgefragt wird. ScanSnack nimmt 0,25 s für die Papieranzeige der App; das kostet dauerhaft etwa 1 % CPU und wird für die Scan-Taste nicht gebraucht |
-| `FILENAME_PREFIX` | `scan` | Dateiname wird `scan_2026-12-14_10-30-00.pdf` |
-| `SCANNER_PASSWORD` | – | nur nötig, wenn das WLAN-Passwort des Scanners geändert wurde |
-| `TZ` | – | Zeitzone für Dateinamen und Log, z. B. `Europe/Berlin` |
-
-## Wichtig
-
-- **`network_mode: host` muss bleiben.** Der Scanner meldet den Tastendruck per UDP an die IP des NAS.
-  Im normalen Docker-Netz kommt das nicht im Container an.
-- **Paperless sieht nur fertige Dateien.** Das PDF wird erst als `.scan_….pdf.part` geschrieben und
-  dann umbenannt. Paperless nimmt also nie eine halbe Datei.
-- **Consume-Ordner auf einer Netzwerkfreigabe:** Dort merkt Paperless neue Dateien nicht von selbst
-  (inotify funktioniert über SMB/NFS nicht). Setze bei Paperless dann
-  `PAPERLESS_CONSUMER_POLLING=10`.
-- **Dateirechte:** Die PDFs bekommen die Rechte `0666`, damit Paperless sie nach dem Einlesen löschen
-  kann, auch wenn es unter einem anderen Benutzer läuft.
-- **Fehler beim Einzug** (Papierstau, Doppeleinzug): Es wird kein PDF geschrieben. Lege die Blätter neu
-  ein und drücke die Taste noch einmal.
-- **Update von ScanSnack:** `SCANSNACK_REF` im `Dockerfile` erhöhen und danach
-  `docker compose up -d --build` ausführen.
-
-## Tests
+Tests ausführen:
 
 ```sh
 pip install "git+https://github.com/elte0/scansnack.git@v0.6.2" pytest
 pytest tests
 ```
+
+## Lizenz und Hinweise
+
+MIT, siehe [LICENSE](LICENSE). ScanSnack steht ebenfalls unter der MIT-Lizenz.
+
+Inoffizielles Projekt, nicht verbunden mit PFU oder Fujitsu. ScanSnap ist eine Marke der PFU Limited. Das
+WLAN-Protokoll wurde von ScanSnack für die Interoperabilität nachgebaut. Nutzung auf eigenes Risiko.
