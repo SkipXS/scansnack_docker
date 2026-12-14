@@ -203,7 +203,7 @@ einem Update deshalb einen echten Scan und die CPU-Last (`docker stats --no-stre
 
 | Problem | Lösung |
 |---|---|
-| Log: `Scanner not reachable … retrying in 30 s` | Ist der Scanner eingeschaltet und im WLAN? Stimmt `SCANNER_IP`? Der Container versucht es selbst alle 30 s weiter. |
+| Log: `Scanner not reachable: …` | Normal, wenn der Scanner aus ist oder sich nach einiger Zeit selbst abgeschaltet hat. Der Container versucht es alle 30 s weiter, schreibt das aber nur einmal ins Log. Sobald der Scanner wieder da ist, erscheint `Scanner reachable again.` Kommt diese Meldung bei eingeschaltetem Scanner nicht: Ist er im WLAN? Stimmt `SCANNER_IP`? |
 | `Ready` steht im Log, aber die Scan-Taste bewirkt nichts | `network_mode: host` muss in der `docker-compose.yaml` stehen. Eine Firewall auf dem Rechner muss UDP von der Scanner-IP auf den Ports 55265 und 53220 durchlassen. |
 | Log: `UDP 55265 not available` | Ein anderes Programm auf dem Rechner belegt den Port, z. B. eine zweite Instanz dieses Containers oder ScanSnap Home. |
 | Fehler bei der Registrierung oder zum Passwort | Wurde das WLAN-Passwort des Scanners geändert, trage es als `SCANNER_PASSWORD` ein. |
@@ -215,7 +215,8 @@ einem Update deshalb einen echten Scan und die CPU-Last (`docker stats --no-stre
 | PDF liegt im Consume-Ordner, Paperless liest es nicht ein | Bei Netzwerkfreigaben `PAPERLESS_CONSUMER_POLLING` setzen (siehe oben). Im Log von Paperless nachsehen. |
 | Seiten falsch zugeschnitten | `CROP: "false"` setzen. Sehr dunkles Papier wird nie zugeschnitten. |
 
-Der Container schreibt alles, was passiert, mit Uhrzeit ins Log (`docker compose logs -f`).
+Der Container schreibt alles, was passiert, mit Uhrzeit ins Log (`docker compose logs -f`). Das Log ist in
+der `docker-compose.yaml` auf 3 Dateien zu je 1 MB begrenzt.
 
 ## So funktioniert es
 

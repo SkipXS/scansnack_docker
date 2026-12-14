@@ -6,6 +6,11 @@ services:
     # Required: the scanner reports the Scan button by UDP to the host's own IP
     network_mode: host
     restart: unless-stopped
+    logging:                            # keep the log small: at most 3 files of 1 MB
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"
     environment:
       SCANNER_IP: "192.168.1.50"        # <- IP of the iX500
       SCAN_MODE: "color"                # color | gray

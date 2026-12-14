@@ -121,6 +121,33 @@ def scan_to_pdf(
     return path
 
 
+class Connectable(Protocol):
+    def connect(self) -> None: ...
+
+
+STARTING = "starting"  # connection state before the first attempt
+
+
+def keep_connected(device: Connectable, state: str | None) -> str | None:
+    """Connects or re-registers if needed and returns the new state: None when connected, else the error.
+
+    Logs only changes, so a scanner that sleeps for hours (auto power-off) does not fill the log with one
+    failed attempt every RETRY_SECONDS.
+    """
+    try:
+        device.connect()
+    except (OSError, wire.ProtocolError, RegistrationError) as e:
+        error = str(e) or type(e).__name__
+        if error != state:
+            log(f"Scanner not reachable: {error}. Retrying every {RETRY_SECONDS} s; next message when it is back.")
+        return error
+    if state is not None:
+        if state != STARTING:
+            log("Scanner reachable again.")
+        log('Ready: press "Scan" on the scanner.')
+    return None
+
+
 def _sigterm(_signum: int, _frame: object) -> None:
     raise KeyboardInterrupt  # docker stop: leave the main loop and disconnect cleanly
 
@@ -166,23 +193,13 @@ def main() -> None:
         f"skip blank {skip_blank}, whiten {whiten}, paper poll {poll:g} s → {out_dir}"
     )
     try:
-        connected = False
+        state: str | None = keep_connected(device, STARTING)
         while True:
-            if not connected:
-                try:
-                    device.connect()
-                    connected = True
-                    log('Ready: press "Scan" on the scanner.')
-                except (OSError, wire.ProtocolError, RegistrationError) as e:
-                    log(f"Scanner not reachable ({e}); retrying in {RETRY_SECONDS} s")
             try:
                 presses.get(timeout=RETRY_SECONDS)
             except queue.Empty:
-                if connected:
-                    try:
-                        device.connect()  # re-register if a power-on notice was missed
-                    except (OSError, wire.ProtocolError, RegistrationError) as e:
-                        log(f"Reconnecting failed: {e}")
+                # also re-registers if a power-on notice was missed
+                state = keep_connected(device, state)
                 continue
             log("Scan button pressed")
             try:

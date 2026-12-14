@@ -108,6 +108,60 @@ def test_poll_interval(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     assert device.PAPER_POLL == 2.5
 
 
+class FlakyDevice:
+    """connect() fails while ``outcomes`` says False."""
+
+    def __init__(self, outcomes: list[bool]):
+        self.outcomes = outcomes
+
+    def connect(self) -> None:
+        if not self.outcomes.pop(0):
+            raise ConnectionError("no iX500 answers at 192.0.2.1")
+
+
+def run_attempts(outcomes: list[bool]) -> None:
+    device = FlakyDevice(outcomes)
+    state: str | None = scan2pdf.STARTING
+    while device.outcomes:
+        state = scan2pdf.keep_connected(device, state)
+
+
+def log_lines(capsys) -> list[str]:  # type: ignore[no-untyped-def]
+    return [line.split(" ", 2)[2] for line in capsys.readouterr().err.splitlines()]  # strip the timestamp
+
+
+def test_sleeping_scanner_is_logged_once(capsys) -> None:  # type: ignore[no-untyped-def]
+    # connected, then the scanner sleeps for 100 attempts (~50 min), then wakes up
+    run_attempts([True] + [False] * 100 + [True, True])
+    lines = log_lines(capsys)
+    assert len(lines) == 4
+    assert lines[0] == 'Ready: press "Scan" on the scanner.'
+    assert lines[1].startswith("Scanner not reachable: no iX500 answers at 192.0.2.1.")
+    assert lines[2:] == ["Scanner reachable again.", 'Ready: press "Scan" on the scanner.']
+
+
+def test_scanner_off_at_start(capsys) -> None:  # type: ignore[no-untyped-def]
+    run_attempts([False, False, False, True])
+    lines = log_lines(capsys)
+    assert len(lines) == 3
+    assert lines[0].startswith("Scanner not reachable")
+    assert lines[1:] == ["Scanner reachable again.", 'Ready: press "Scan" on the scanner.']
+
+
+def test_new_error_is_logged(capsys) -> None:  # type: ignore[no-untyped-def]
+    class TwoErrors:
+        errors = [ConnectionError("no iX500 answers"), ConnectionError("no iX500 answers"), OSError("wrong password")]
+
+        def connect(self) -> None:
+            raise self.errors.pop(0)
+
+    dev, state = TwoErrors(), scan2pdf.STARTING
+    for _ in range(3):
+        state = scan2pdf.keep_connected(dev, state)
+    lines = log_lines(capsys)
+    assert len(lines) == 2 and "wrong password" in lines[1]
+
+
 def test_env_bool(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     for value, expected in [("true", True), ("0", False), ("NO", False), ("", True)]:
         monkeypatch.setenv("X", value)
