@@ -1,0 +1,4 @@
+# ScanSnack copied into this repository by tools/update_scansnack.sh; do not edit the files here.
+source=https://github.com/elte0/scansnack.git
+tag=v0.6.2
+commit=cf3464f6eed8c9fdb43bb3286b44e10d95c0874b

@@ -9,7 +9,9 @@ ein.
 
 Grundlage ist [ScanSnack](https://github.com/elte0/scansnack), ein freier Client für das WLAN-Protokoll der
 ScanSnap-Scanner. Dieses Repo verpackt ihn in einen Container, der dauerhaft auf dem NAS oder einem
-kleinen Server laufen kann (CPU im Leerlauf unter 0,1 %, RAM ca. 12 MiB).
+kleinen Server laufen kann (CPU im Leerlauf unter 0,1 %, RAM ca. 12 MiB). Eine Kopie von ScanSnack liegt
+im Repo (`vendor/scansnack`), damit sich der Container auch dann noch bauen lässt, wenn das Original
+einmal nicht mehr erreichbar ist.
 
 ## Inhalt
 
@@ -180,9 +182,22 @@ git stash pop      # und wieder anwenden
 docker compose up -d --build
 ```
 
-Die ScanSnack-Version ist im `Dockerfile` fest eingestellt (`SCANSNACK_REF`). Willst du eine neuere
-verwenden, erhöhe den Wert, lies vorher das
-[Changelog von ScanSnack](https://github.com/elte0/scansnack/blob/main/CHANGELOG.md) und baue neu.
+### Neue ScanSnack-Version übernehmen
+
+ScanSnack liegt als Kopie in `vendor/scansnack`. Welche Version das ist, steht in
+`vendor/scansnack/VERSION`. Die Dateien dort nicht von Hand ändern, sondern mit dem Skript ersetzen
+(braucht Bash und Git, unter Windows z. B. Git Bash):
+
+```sh
+tools/update_scansnack.sh v0.7.0     # gewünschten Tag von ScanSnack angeben
+git diff --stat vendor/              # was hat sich geändert?
+pytest tests                         # Tests laufen lassen (siehe Entwicklung)
+git commit -am "Update ScanSnack to v0.7.0"
+```
+
+Lies vorher das [Changelog von ScanSnack](https://github.com/elte0/scansnack/blob/main/CHANGELOG.md).
+`scan2pdf.py` nutzt auch interne Teile von ScanSnack (z. B. das Intervall der Papierabfrage). Prüfe nach
+einem Update deshalb einen echten Scan und die CPU-Last (`docker stats --no-stream scansnack`).
 
 ## Fehlerbehebung
 
@@ -227,18 +242,22 @@ Hast du ScanSnack schon auf einem anderen Rechner benutzt, kannst du dessen
 | `scan2pdf.py` | wartet auf die Taste, scannt, entfernt leere Seiten und schreibt das PDF |
 | `Dockerfile` | Image: Python 3.12 slim + ScanSnack + Skript |
 | `docker-compose.yaml` | Container mit allen Einstellungen |
+| `vendor/scansnack/` | unveränderte Kopie von ScanSnack (Version in `VERSION`) |
+| `tools/update_scansnack.sh` | ersetzt `vendor/scansnack` durch eine andere ScanSnack-Version |
 | `tests/test_scan2pdf.py` | Tests ohne Scanner |
 
 Tests ausführen:
 
 ```sh
-pip install "git+https://github.com/elte0/scansnack.git@v0.6.2" pytest
+pip install ./vendor/scansnack pytest
 pytest tests
 ```
 
 ## Lizenz und Hinweise
 
-MIT, siehe [LICENSE](LICENSE). ScanSnack steht ebenfalls unter der MIT-Lizenz.
+MIT, siehe [LICENSE](LICENSE). ScanSnack stammt von [elte0/scansnack](https://github.com/elte0/scansnack)
+und steht ebenfalls unter der MIT-Lizenz; die Kopie in `vendor/scansnack` enthält deren Lizenztext
+([vendor/scansnack/LICENSE](vendor/scansnack/LICENSE)).
 
 Inoffizielles Projekt, nicht verbunden mit PFU oder Fujitsu. ScanSnap ist eine Marke der PFU Limited. Das
 WLAN-Protokoll wurde von ScanSnack für die Interoperabilität nachgebaut. Nutzung auf eigenes Risiko.

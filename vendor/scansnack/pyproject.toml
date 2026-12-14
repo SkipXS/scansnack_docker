@@ -1,0 +1,107 @@
+[project]
+name = "scansnap-bridge"
+version = "0.6.2"
+description = "Wi-Fi client for the ScanSnap iX1500 and iX500 (basis for an eSCL/AirScan bridge)"
+requires-python = ">=3.11"
+dependencies = [
+    "pillow>=13.0.0",
+    "zeroconf>=0.151.5",
+]
+
+[project.scripts]
+scansnap = "scansnap.app.cli:main"
+scansnap-app = "scansnap.app.desktop:main"
+
+[project.optional-dependencies]
+app = [
+    "pyside6>=6.12.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pillow>=10",
+    "pyinstaller>=6.22.3",
+    "ruff>=0.17.3",
+    "pyright>=1.1.414",
+    "import-linter>=2.15",
+    "numpy>=2.4.6",          # only for pyright: Pillow types refer to numpy.typing
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/scansnap"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests", "tools"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["ios/.briefcase", "ios/build", "ios/.venv", "ios/src/scansnap", "captures", "build", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B", "BLE", "PERF", "FURB", "PYI", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]   # typographic characters (“”, –, ×)
+
+[tool.ruff.lint.isort]
+known-first-party = ["scansnap", "scansnack", "mock_scanner", "helpers", "changelog"]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.11"
+include = ["src", "tests", "tools"]
+extraPaths = ["src", "tests", "tools"]
+venvPath = "."
+venv = ".venv"
+
+[tool.importlinter]
+root_package = "scansnap"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers"
+type = "layers"
+layers = [
+    "scansnap.app",
+    "scansnap.adapters",
+    "scansnap.ports",
+    "scansnap.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "Core/ports free of Qt and networking"
+type = "forbidden"
+source_modules = ["scansnap.core", "scansnap.ports"]
+forbidden_modules = ["PySide6", "PyQt6", "socket"]
+
+[[tool.importlinter.contracts]]
+name = "Adapters independent of each other"
+type = "independence"
+modules = [
+    "scansnap.adapters.ix1500",
+    "scansnap.adapters.ix500",
+    "scansnap.adapters.escl",
+    "scansnap.adapters.library",
+    "scansnap.adapters.qt",
+    "scansnap.adapters.github",
+    "scansnap.adapters.selfupdate",
+]
+
+[[tool.importlinter.contracts]]
+name = "Shared ScanSnap Wi-Fi code depends on no adapter (ADR 0007)"
+type = "forbidden"
+source_modules = ["scansnap.adapters.scansnap_wifi"]
+forbidden_modules = [
+    "scansnap.adapters.ix1500",
+    "scansnap.adapters.ix500",
+    "scansnap.adapters.escl",
+    "scansnap.adapters.library",
+    "scansnap.adapters.qt",
+    "scansnap.adapters.github",
+    "scansnap.adapters.selfupdate",
+]
