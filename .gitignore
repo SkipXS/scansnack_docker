@@ -1,0 +1,8 @@
+# Host identity of the scanner pairing (host ID, MAC, possibly the scanner password)
+config/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

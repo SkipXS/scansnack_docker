@@ -1,0 +1,40 @@
+services:
+  scansnack:
+    build: .
+    image: scansnack-paperless:latest
+    container_name: scansnack
+    # Required: the scanner reports the Scan button by UDP to the host's own IP
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      SCANNER_IP: "192.168.1.50"        # <- IP of the iX500
+      SCAN_MODE: "color"                # color | gray
+      SCAN_DPI: "300"                   # 150 | 200 | 300 | 600
+      SCAN_DUPLEX: "true"
+      SKIP_BLANK: "true"
+      WHITEN: "true"
+      FLIP_PAGES: "true"                # pages came out upside down without it
+      POLL_SECONDS: "5"                 # paper sensor poll; ScanSnack's 0.25 s costs ~1 % CPU
+      # SCANNER_PASSWORD: "1234"        # only if not the last four digits of the serial
+      TZ: "Europe/Berlin"               # timestamps in file names and logs
+    volumes:
+      - ./config:/config                # identity: scansnap-bridge/ix500.json
+      # Variant A: the consume folder is a folder on the NAS (or already mounted there)
+      - /pfad/zum/paperless/consume:/consume
+      # Variant B: Docker mounts the network share itself (NAS stays untouched);
+      #            remove the line above and enable the line below plus the block at the end
+      # - consume:/consume
+
+# Variant B: consume folder as a network share, mounted by Docker
+# volumes:
+#   consume:
+#     driver: local
+#     driver_opts:
+#       # SMB/CIFS:
+#       type: cifs
+#       device: "//192.168.1.20/consume"
+#       o: "username=paperless,password=geheim,vers=3.0,file_mode=0666,dir_mode=0777"
+#       # NFS instead:
+#       # type: nfs
+#       # device: ":/pfad/zum/consume"
+#       # o: "addr=192.168.1.20,rw,nfsvers=4"
